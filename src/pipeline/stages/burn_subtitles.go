@@ -120,6 +120,13 @@ func (s *BurnSubtitlesStage) Execute(ctx *pipeline.PipelineContext, input []pipe
 		// 构建 FFmpeg 命令
 		escapedAssPath := escapeAssPath(assPath)
 		vfArg := fmt.Sprintf("ass=%s", escapedAssPath)
+		// 容器/系统无 fontconfig 时 libass 渲染不出文字，存在字体目录时显式传 fontsdir
+		if fontsDir := detectFontsDir(); fontsDir != "" {
+			vfArg = fmt.Sprintf("%s:fontsdir=%s", vfArg, escapeAssPath(fontsDir))
+			ctx.Logger.Infof("烧录字幕使用字体目录: %s", fontsDir)
+		} else {
+			ctx.Logger.Warnf("未找到可用字体目录，若烧录后没有字幕文字，请把中文 .ttf/.ttc 放到 %s", defaultFontsDir)
+		}
 
 		args := []string{
 			"-i", file.Path,
@@ -242,6 +249,36 @@ func escapeAssPath(path string) string {
 	escaped = strings.ReplaceAll(escaped, "'", "\\'")
 	// 3. 用单引号包裹，保护所有特殊字符: ^ [] = ; , # ! 空格 Emoji 等
 	return "'" + escaped + "'"
+}
+
+// defaultFontsDir 约定的字体目录（容器内），对应宿主机 Videos/fonts。
+const defaultFontsDir = "/srv/bililive/fonts"
+
+// detectFontsDir 返回可用的字体目录；找不到返回空串。
+func detectFontsDir() string {
+	candidates := []string{
+		defaultFontsDir,
+		"/usr/share/fonts",
+		"/usr/local/share/fonts",
+		"/system/fonts",
+	}
+	for _, d := range candidates {
+		st, err := os.Stat(d)
+		if err != nil || !st.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			n := strings.ToLower(e.Name())
+			if strings.HasSuffix(n, ".ttf") || strings.HasSuffix(n, ".ttc") || strings.HasSuffix(n, ".otf") {
+				return d
+			}
+		}
+	}
+	return ""
 }
 
 // getVideoDuration 获取视频时长（秒）

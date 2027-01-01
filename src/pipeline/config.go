@@ -15,6 +15,7 @@ const (
 	StageNameCloudUpload   = "cloud_upload"
 	StageNameCustomCmd     = "custom_command"
 	StageNameBurnSubtitles = "burn_subtitles"
+	StageNameMoveToDir     = "move_to_dir"
 )
 
 // 阶段选项键常量
@@ -47,6 +48,8 @@ const (
 	OptionBurnDeleteAss = "burn_delete_ass"
 	// OptionBurnDeleteSource 烧录后是否删除源视频文件
 	OptionBurnDeleteSource = "burn_delete_source"
+	// OptionMoveToDirPath 移动目标目录
+	OptionMoveToDirPath = "move_to_dir_path"
 )
 
 // IncludesUploadFile 上传与恢复旧任务时共用文件筛选规则。
@@ -84,6 +87,8 @@ type OnRecordFinishedPipeline struct {
 	BurnSubtitlesPreset   string               `yaml:"burn_subtitles_preset,omitempty" json:"burn_subtitles_preset,omitempty"`
 	BurnDeleteAss         bool                 `yaml:"burn_delete_ass,omitempty" json:"burn_delete_ass,omitempty"`
 	BurnDeleteSource      bool                 `yaml:"burn_delete_source,omitempty" json:"burn_delete_source,omitempty"`
+	MoveToDirEnable       bool                 `yaml:"move_to_dir_enable,omitempty" json:"move_to_dir_enable,omitempty"`
+	MoveToDirPath         string               `yaml:"move_to_dir_path,omitempty" json:"move_to_dir_path,omitempty"`
 
 	// 新格式字段
 	Pipeline *PipelineConfig `yaml:"pipeline,omitempty" json:"pipeline,omitempty"`
@@ -145,6 +150,16 @@ func ConvertLegacyConfig(legacy *configs.OnRecordFinished) *PipelineConfig {
 				OptionPreset:           legacy.BurnSubtitlesPreset,
 				OptionBurnDeleteAss:    legacy.BurnDeleteAss,
 				OptionBurnDeleteSource: legacy.BurnDeleteSource,
+			},
+		})
+	}
+
+	// 移动文件到指定目录（在修复/转换/烧录完成后执行，保持录制目录结构）
+	if legacy.MoveToDirEnable {
+		stages = append(stages, StageConfig{
+			Name: StageNameMoveToDir,
+			Options: map[string]any{
+				OptionMoveToDirPath: legacy.MoveToDirPath,
 			},
 		})
 	}

@@ -14,6 +14,9 @@ func RegisterBuiltinStages(executor *pipeline.Executor) {
 	// 弹幕字幕烧录
 	executor.RegisterStage(pipeline.StageNameBurnSubtitles, NewBurnSubtitlesStage)
 
+	// 移动文件到指定目录
+	executor.RegisterStage(pipeline.StageNameMoveToDir, NewMoveToDirStage)
+
 	// 封面提取
 	executor.RegisterStage(pipeline.StageNameExtractCover, NewExtractCoverStage)
 
@@ -40,6 +43,9 @@ func RegisterBuiltinStagesToManager(manager *pipeline.Manager) {
 
 	// 弹幕字幕烧录
 	manager.RegisterStage(pipeline.StageNameBurnSubtitles, NewBurnSubtitlesStage)
+
+	// 移动文件到指定目录
+	manager.RegisterStage(pipeline.StageNameMoveToDir, NewMoveToDirStage)
 
 	// 封面提取
 	manager.RegisterStage(pipeline.StageNameExtractCover, NewExtractCoverStage)
