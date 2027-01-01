@@ -1071,6 +1071,15 @@ func (r *recorder) tryRecordWithPostProcessContext(ctx, postProcessCtx context.C
 		return
 	}
 	// 回退仅改变本次录制使用的流，保留完整列表供面板展示和下次重试。
+	// 打印最终选中的流：文件名能直接看出是「源流」还是转码流
+	if streamInfo.Url != nil {
+		streamName := filepath.Base(streamInfo.Url.Path)
+		srcTag := " [转码]"
+		if isSourceStreamURL(streamInfo.Url) {
+			srcTag = " [源流]"
+		}
+		r.getLogger().Infof("选定流: %s%s (画质=%s, codec=%s)", streamName, srcTag, streamInfo.Quality, streamInfo.Codec)
+	}
 	r.updateAvailableStreams(ctx, streamInfos)
 	requireVideo := platformKey == configs.PlatformKeyDouyin && streamInfo.Quality == "real_origin"
 	retry := r.recordSelectedStream(ctx, postProcessCtx, cfg, resolvedConfig, info, fileName, streamInfo, requireVideo)
@@ -1754,10 +1763,45 @@ func (r *recorder) selectPreferredStream(streamInfos []*live.StreamUrlInfo, pref
 	return
 }
 
-// streamPreferenceScore 给一路流按偏好打分：画质名命中 +100，属性每命中一项 +1。
+// biliTranscodedSuffixes B站转码流文件名特征（源流不带这些后缀）。
+// 实测（2026-10-21）：源流形如 live_xxx.flv（无后缀，约 9~16 Mbps），
+// 转码流形如 live_xxx_bluray.flv / _4000 / _2500 / _prohevc / _minihevc（约 2~5 Mbps）。
+var biliTranscodedSuffixes = []string{
+	"_prohevc", "_minihevc", "_hevc", "_2500", "_4000", "_1500", "_bluray", "_hd", "_sd", "_orig",
+}
+
+// isSourceStreamURL 判断是否为平台**源流**（主播推流的原始画质）。
+// 仅对 B站 CDN（域名含 bilivideo）生效，其它平台返回 false，不改变原有匹配行为。
+func isSourceStreamURL(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	if !strings.Contains(strings.ToLower(u.Host), "bilivideo") {
+		return false
+	}
+	name := strings.ToLower(filepath.Base(u.Path))
+	// B站流文件名形如 live_<id>_<id>[_后缀].flv/.m3u8；
+	// fmp4 的 index.m3u8 无法从文件名判断档位，跳过不加分。
+	if !strings.HasPrefix(name, "live_") {
+		return false
+	}
+	for _, suf := range biliTranscodedSuffixes {
+		if strings.Contains(name, suf) {
+			return false
+		}
+	}
+	return true
+}
+
+// streamPreferenceScore 给一路流按偏好打分：B站源流 +200，画质名命中 +100，属性每命中一项 +1。
 // 分值相同时由调用方保持列表原有先后顺序，与"取第一个匹配项"的旧行为一致。
 func streamPreferenceScore(info *live.StreamUrlInfo, preference configs.StreamPreference) int {
 	score := 0
+	// 源流优先（+200，高于 qn 档位匹配的 +100）：源流就是主播推流的原始画质，
+	// 任何转码档都比不过它，且同一 qn 在不同主播编码下可能指向转码流。
+	if isSourceStreamURL(info.Url) {
+		score += 200
+	}
 	if quality := preferenceQuality(preference); quality != "" && info.Quality == quality {
 		score += 100
 	}

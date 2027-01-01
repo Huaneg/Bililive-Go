@@ -307,11 +307,13 @@ func (l *Live) GetStreamInfos() (infos []*live.StreamUrlInfo, err error) {
 		return nil, live.ErrRoomNotExist
 	}
 
-	qn := 10000
+	// B站源流（主播原始画质，无转码后缀）挂在 qn=25000；请求更低 qn 会导致 B站不返回源流。
+	// 因此下限设为 25000，仅在用户要求更高档位（如杜比 30000）时才抬高请求档位。
+	qn := 25000
 	resolvedConfig := config.GetEffectiveConfigForRoom(l.GetRawUrl())
 	if resolvedConfig.StreamPreference.Quality != nil {
 		preferredQn := getQnFromQuality(*resolvedConfig.StreamPreference.Quality)
-		if preferredQn > 0 {
+		if preferredQn > qn {
 			qn = preferredQn
 		}
 	}

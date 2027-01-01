@@ -334,6 +334,9 @@ func main() {
 
 	tools.AsyncInit()
 
+	// 启动 B站 Cookie 失效自动检测（后台协程，每 6 小时检查一次，失效时日志提醒）
+	startBiliCookieMonitor(ctx, logger)
+
 	events.NewDispatcher(ctx)
 
 	ed := inst.EventDispatcher.(events.Dispatcher)
