@@ -28,6 +28,24 @@ type AssWriter struct {
 	laneNum     int // total lanes in the usable range
 	nextLane    int
 	laneLast    []int64 // last tail-clear time (centiseconds) per lane
+
+	// stack 模式（抖音式：定时跳变、整齐行列）专用
+	useStack        bool        // true = 抖音式跳变，false = 传统 B站滚动
+	stackLines      int         // 可见行数
+	stackMarginH    int         // 距画面左右边缘的边距（像素）
+	stackMarginV    int         // 弹幕区距画面底部的边距（像素）
+	stackTickSec    float64     // 刷新间隔（秒）
+	stackStarted    bool        // 是否已初始化
+	stackTick       int         // 当前时间网格序号
+	stackVisible    []stackLine // 当前显示的弹幕（末尾 = 最新 = 最底部）
+	stackPending    []stackLine // 当前间隔内新到、尚未插入的弹幕
+	stackRenderFrom int         // stackVisible 这份内容从第几个网格点开始生效
+}
+
+// stackLine 一条待渲染的弹幕（分离用户名与内容，便于双色渲染）
+type stackLine struct {
+	user string
+	text string
 }
 
 func parseResolution(res string) (int, int) {
@@ -101,6 +119,51 @@ func NewAssWriter(filePath string, startAt time.Time, cfg configs.DanmakuConfig,
 		laneLast:    make([]int64, laneNum),
 	}
 
+	// stack 模式（抖音式底部堆叠）参数解析
+	style := "stack"
+	if cfg.Style != nil && strings.TrimSpace(*cfg.Style) != "" {
+		style = strings.ToLower(strings.TrimSpace(*cfg.Style))
+	}
+	w.useStack = style == "stack"
+	w.stackLines = 12
+	if cfg.StackLines != nil {
+		w.stackLines = *cfg.StackLines
+	}
+	if w.stackLines < 3 {
+		w.stackLines = 3
+	}
+	if w.stackLines > 20 {
+		w.stackLines = 20
+	}
+	tickMs := 500
+	if cfg.StackTickMs != nil {
+		tickMs = *cfg.StackTickMs
+	}
+	if tickMs < 100 {
+		tickMs = 100
+	}
+	if tickMs > 3000 {
+		tickMs = 3000
+	}
+	w.stackTickSec = float64(tickMs) / 1000.0
+	marginH, marginV := 48, 64
+	if cfg.StackMarginH != nil {
+		marginH = *cfg.StackMarginH
+	}
+	if cfg.StackMarginV != nil {
+		marginV = *cfg.StackMarginV
+	}
+	if marginH < 0 {
+		marginH = 0
+	}
+	if marginV < 0 {
+		marginV = 0
+	}
+	w.stackMarginH = marginH
+	w.stackMarginV = marginV
+	w.stackVisible = make([]stackLine, 0, w.stackLines)
+	w.stackPending = make([]stackLine, 0, 16)
+
 	if err := w.writeHeader(); err != nil {
 		f.Close()
 		return nil, err
@@ -156,6 +219,9 @@ func scTierStyle(price int) string {
 	}
 }
 
+// StackDanmaku 样式的用户名颜色（淡黄，ASS 为 BGR 顺序：RGB 255,215,0 → &H00D7FF&）
+const stackUserColor = "&H00D7FF&"
+
 func (w *AssWriter) writeHeader() error {
 	opacity := 255 // default：文字完全不透明
 	if w.cfg.Opacity != nil {
@@ -172,6 +238,18 @@ func (w *AssWriter) writeHeader() error {
 		outline = *w.cfg.Outline
 	}
 	assAlpha := 255 - opacity
+	// BorderStyle=3（背景框）时 libass 画底条用的是 OutlineColour，而非 BackColour。
+	bgOpacity := 50 // 默认 50% 不透明
+	if w.cfg.StackBgOpacity != nil {
+		bgOpacity = *w.cfg.StackBgOpacity
+	}
+	if bgOpacity < 0 {
+		bgOpacity = 0
+	} else if bgOpacity > 100 {
+		bgOpacity = 100
+	}
+	boxAlpha := 255 - int(float64(bgOpacity)/100.0*255.0+0.5)
+	stackBoxColor := fmt.Sprintf("&H%02X000000", boxAlpha)
 	// opacity 语义是"文字不透明度"，必须落在文字颜色 PrimaryColour 的 alpha 位上。
 	// 写进 BackColour 是无效的：Danmaku/Gift 用 BorderStyle=1 且 Shadow=0，
 	// libass 在该组合下根本不绘制 BackColour，配置项调多少渲染结果都不变。
@@ -207,6 +285,7 @@ PlayResY: %d
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Danmaku,%s,%d,%s,&H000000FF,%s,&H00000000,0,0,0,0,100,100,0,0,1,%d,0,8,0,0,0,1
+Style: StackDanmaku,%s,%d,&H00FFFFFF,&H000000FF,%s,%s,0,0,0,0,100,100,0,0,3,2,0,1,0,0,0,1
 Style: Gift,%s,%d,%s,&H000000FF,%s,&H00000000,0,0,0,0,100,100,0,0,1,%d,0,8,0,0,0,1
 Style: Guard,%s,%d,&H00FFFFFF,&H000000FF,&H00000000,%s,1,0,0,0,100,100,0,0,3,%d,0,1,0,0,60,1
 Style: SC2,%s,%d,&H00FFFFFF,&H000000FF,&H00000000,%s,1,0,0,0,100,100,0,0,3,%d,0,1,0,0,100,1
@@ -223,6 +302,7 @@ Style: SCDefault,%s,%d,&H00FFFFFF,&H000000FF,&H00000000,%s,1,0,0,0,100,100,0,0,3
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `, w.title, w.resX, w.resY,
 		w.cfg.FontName, w.cfg.FontSize, danmakuColor, outlineColor, outline,
+		w.cfg.FontName, w.cfg.FontSize, stackBoxColor, stackBoxColor,
 		w.cfg.FontName, w.cfg.FontSize-6, giftColor, outlineColor, outline,
 		w.cfg.FontName, w.cfg.FontSize, guardBackColor, outline,
 		w.cfg.FontName, w.cfg.FontSize, sc2, outline,
@@ -272,6 +352,25 @@ func (w *AssWriter) AddDanmaku(recvAt time.Time, username, text string, color in
 		startCS = 0
 	}
 
+	// ---- stack 模式：抖音式「定时跳变」----
+	if w.useStack {
+		now := elapsed.Seconds()
+		if now < 0 {
+			now = 0
+		}
+		tick := int(now / w.stackTickSec)
+		if !w.stackStarted {
+			w.stackStarted = true
+			w.stackTick = tick
+			w.stackRenderFrom = tick
+		}
+		if tick > w.stackTick {
+			w.stackAdvance(tick)
+		}
+		w.stackPending = append(w.stackPending, stackLine{user: username, text: text})
+		return
+	}
+
 	fullText := text
 	if username != "" {
 		fullText = username + ": " + text
@@ -301,6 +400,61 @@ func (w *AssWriter) AddDanmaku(recvAt time.Time, username, text string, color in
 		formatTime(startCS), formatTime(endCS), marginV, w.bannerSpeed, rgbToAssColor(color), outlineOverride, escapeText(fullText))
 	if _, err := w.file.WriteString(line); err != nil {
 		w.writeErr = true
+	}
+}
+
+// stackAdvance 处理跨时间网格点：先把上一格攒到的弹幕并入可见列表，再渲染 [上一格, 本格)。
+// 调用方须持有 w.mu。
+func (w *AssWriter) stackAdvance(tick int) {
+	if tick <= w.stackTick {
+		return
+	}
+	if len(w.stackPending) > 0 {
+		w.stackVisible = append(w.stackVisible, w.stackPending...)
+		if len(w.stackVisible) > w.stackLines {
+			w.stackVisible = w.stackVisible[len(w.stackVisible)-w.stackLines:]
+		}
+		w.stackPending = nil
+	}
+	w.renderStackStatic(w.stackTick, tick, w.stackVisible)
+	w.stackTick = tick
+}
+
+// renderStackStatic 渲染一段「静止」弹幕列表：从网格点 from 持续到网格点 to。
+// 最新一条在最底部，更早的依次向上。用户名淡黄、内容白色（抖音双色风格）。
+// 调用方须持有 w.mu。
+func (w *AssWriter) renderStackStatic(fromTick, toTick int, visible []stackLine) {
+	if len(visible) == 0 || toTick <= fromTick {
+		return
+	}
+	startCS := int64(float64(fromTick) * w.stackTickSec * 100)
+	endCS := int64(float64(toTick) * w.stackTickSec * 100)
+	if endCS <= startCS {
+		endCS = startCS + 10
+	}
+	lineH := w.cfg.FontSize + 8
+	n := len(visible)
+	for i := 0; i < n; i++ {
+		l := visible[n-1-i] // i=0 → 最新 → 最底部
+		y := w.resY - w.stackMarginV - i*lineH
+		if y < lineH*2 {
+			break // 超出画面上方，更早的弹幕不再显示
+		}
+		var text string
+		if l.user != "" {
+			text = fmt.Sprintf("{\\c%s}%s{\\c&HFFFFFF&}：%s",
+				stackUserColor, escapeText(l.user), escapeText(l.text))
+		} else {
+			text = escapeText(l.text)
+		}
+		line := fmt.Sprintf(
+			"Dialogue: 0,%s,%s,StackDanmaku,,0,0,0,,{\\an1\\pos(%d,%d)}%s\n",
+			formatTime(startCS), formatTime(endCS),
+			w.stackMarginH, y, text)
+		if _, err := w.file.WriteString(line); err != nil {
+			w.writeErr = true
+			return
+		}
 	}
 }
 
@@ -468,7 +622,26 @@ func (w *AssWriter) OutputPath() string {
 func (w *AssWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return nil
+	}
 	w.closed = true
+	// stack 模式收尾：把最后一格待插入的弹幕并入并渲染，再让画面停留 8 秒
+	if w.useStack && w.stackStarted && !w.writeErr {
+		if len(w.stackPending) > 0 {
+			w.stackVisible = append(w.stackVisible, w.stackPending...)
+			if len(w.stackVisible) > w.stackLines {
+				w.stackVisible = w.stackVisible[len(w.stackVisible)-w.stackLines:]
+			}
+			w.stackPending = nil
+		}
+		if len(w.stackVisible) > 0 {
+			finalTick := w.stackTick + 1
+			w.renderStackStatic(w.stackTick, finalTick, w.stackVisible)
+			hold := finalTick + int(8.0/w.stackTickSec)
+			w.renderStackStatic(finalTick, hold, w.stackVisible)
+		}
+	}
 	if w.file != nil {
 		return w.file.Close()
 	}

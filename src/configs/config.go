@@ -98,14 +98,23 @@ type DanmakuConfig struct {
 	RecordGuard      *bool  `yaml:"record_guard,omitempty" json:"record_guard,omitempty"`             // 是否录制上舰
 	RecordSuperChat  *bool  `yaml:"record_super_chat,omitempty" json:"record_super_chat,omitempty"`   // 是否录制SC
 	ShowUsername     *bool  `yaml:"show_username,omitempty" json:"show_username,omitempty"`           // 是否显示弹幕发送人（适用于全部消息类型）
-	GuardPosition    string `yaml:"guard_position,omitempty" json:"guard_position"`                   // 上舰位置: bottom-left, bottom-right, top-left, top-right
-	ScPosition       string `yaml:"sc_position,omitempty" json:"sc_position"`                         // SC位置: bottom-left, bottom-right, top-left, top-right
+	GuardPosition    string  `yaml:"guard_position,omitempty" json:"guard_position"`                         // 上舰位置: bottom-left, bottom-right, top-left, top-right
+	ScPosition       string  `yaml:"sc_position,omitempty" json:"sc_position"`                               // SC位置: bottom-left, bottom-right, top-left, top-right
+	SaveRaw          *bool   `yaml:"save_raw,omitempty" json:"save_raw,omitempty"`                           // 是否额外保存弹幕原始记录（.danmaku.jsonl）
+	Style            *string `yaml:"style,omitempty" json:"style,omitempty"`                                 // 弹幕渲染样式: stack(抖音式) / scroll(B站式)
+	StackLines       *int    `yaml:"stack_lines,omitempty" json:"stack_lines,omitempty"`                     // stack 模式可见行数（3~20，默认 12）
+	StackTickMs      *int    `yaml:"stack_tick_ms,omitempty" json:"stack_tick_ms,omitempty"`                 // stack 模式刷新间隔毫秒数（100~3000，默认 500）
+	StackMarginH     *int    `yaml:"stack_margin_h,omitempty" json:"stack_margin_h,omitempty"`               // stack 模式左右边距像素（默认 48）
+	StackMarginV     *int    `yaml:"stack_margin_v,omitempty" json:"stack_margin_v,omitempty"`               // stack 模式底部边距像素（默认 64）
+	StackBgOpacity   *int    `yaml:"stack_bg_opacity,omitempty" json:"stack_bg_opacity,omitempty"`           // stack 模式底条不透明度（0~100，默认 50）
 }
 
-func BoolPtr(b bool) *bool { return &b }
-func IntPtr(i int) *int    { return &i }
+func BoolPtr(b bool) *bool    { return &b }
+func IntPtr(i int) *int       { return &i }
+func StrPtr(s string) *string { return &s }
 
 var defaultDanmakuConfig = DanmakuConfig{
+	// TODO(codex): mods 分支默认 FontSize=48、Opacity=128，但 master 的 config_danmaku_defaults_test.go 断言 36/255（且 master 已修复 Opacity 为文字透明度语义）；保留上游默认值，需人工确认是否调整。
 	FontSize:         36,
 	FontName:         "Microsoft YaHei",
 	ScrollArea:       "full",
@@ -122,6 +131,13 @@ var defaultDanmakuConfig = DanmakuConfig{
 	ShowUsername:     BoolPtr(false),
 	GuardPosition:    "bottom-left",
 	ScPosition:       "bottom-left",
+	SaveRaw:          BoolPtr(true),
+	Style:            StrPtr("stack"),
+	StackLines:       IntPtr(12),
+	StackTickMs:      IntPtr(500),
+	StackBgOpacity:   IntPtr(50),
+	StackMarginH:     IntPtr(48),
+	StackMarginV:     IntPtr(64),
 }
 
 // validScrollAreas 支持的滚动区域
@@ -323,6 +339,27 @@ func mergeDanmakuConfig(base, override *DanmakuConfig) DanmakuConfig {
 	if override.ScPosition != "" {
 		result.ScPosition = override.ScPosition
 	}
+	if override.SaveRaw != nil {
+		result.SaveRaw = override.SaveRaw
+	}
+	if override.Style != nil {
+		result.Style = override.Style
+	}
+	if override.StackLines != nil {
+		result.StackLines = override.StackLines
+	}
+	if override.StackTickMs != nil {
+		result.StackTickMs = override.StackTickMs
+	}
+	if override.StackMarginH != nil {
+		result.StackMarginH = override.StackMarginH
+	}
+	if override.StackMarginV != nil {
+		result.StackMarginV = override.StackMarginV
+	}
+	if override.StackBgOpacity != nil {
+		result.StackBgOpacity = override.StackBgOpacity
+	}
 	// 合并结果会被 recorder 直接持有，换上新指针才不会让后续写回顺带改掉 base/override
 	result.clonePointerFields()
 	return result
@@ -343,6 +380,13 @@ func (d *DanmakuConfig) clonePointerFields() {
 	d.RecordGuard = dupBoolPtr(d.RecordGuard)
 	d.RecordSuperChat = dupBoolPtr(d.RecordSuperChat)
 	d.ShowUsername = dupBoolPtr(d.ShowUsername)
+	d.SaveRaw = dupBoolPtr(d.SaveRaw)
+	d.Style = dupStrPtr(d.Style)
+	d.StackLines = dupIntPtr(d.StackLines)
+	d.StackTickMs = dupIntPtr(d.StackTickMs)
+	d.StackMarginH = dupIntPtr(d.StackMarginH)
+	d.StackMarginV = dupIntPtr(d.StackMarginV)
+	d.StackBgOpacity = dupIntPtr(d.StackBgOpacity)
 }
 
 func dupIntPtr(p *int) *int {
@@ -357,6 +401,13 @@ func dupBoolPtr(p *bool) *bool {
 		return nil
 	}
 	return BoolPtr(*p)
+}
+
+func dupStrPtr(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	return StrPtr(*p)
 }
 
 // GetDefaultDanmakuConfig 返回弹幕配置的默认值。
@@ -465,6 +516,8 @@ type OnRecordFinished struct {
 	BurnSubtitlesPreset   string       `yaml:"burn_subtitles_preset" json:"burn_subtitles_preset"` // 烧录用编码预设，默认 medium
 	BurnDeleteAss         bool         `yaml:"burn_delete_ass" json:"burn_delete_ass"`             // 烧录后删除 ASS 文件
 	BurnDeleteSource      bool         `yaml:"burn_delete_source" json:"burn_delete_source"`       // 烧录后删除源视频文件
+	MoveToDirEnable       bool         `yaml:"move_to_dir_enable" json:"move_to_dir_enable"`       // 是否将处理完成的文件移动到指定目录
+	MoveToDirPath         string       `yaml:"move_to_dir_path" json:"move_to_dir_path"`           // 移动目标目录（保持录制时的目录结构）
 }
 
 type Log struct {
@@ -1168,6 +1221,8 @@ var defaultConfig = Config{
 		BurnSubtitlesPreset: "medium",
 		BurnDeleteAss:       false,
 		BurnDeleteSource:    false,
+		MoveToDirEnable:     false,
+		MoveToDirPath:       "",
 	},
 	TimeoutInUs: 60000000,
 	Danmaku:     defaultDanmakuConfig,
@@ -1426,6 +1481,16 @@ func (c *Config) Verify() error {
 	// 验证弹幕配置
 	if err := c.Danmaku.Validate(); err != nil {
 		return fmt.Errorf("弹幕配置无效: %w", err)
+	}
+
+	// 验证移动目标目录配置
+	if c.OnRecordFinished.MoveToDirEnable {
+		if c.OnRecordFinished.MoveToDirPath == "" {
+			return fmt.Errorf("启用移动文件到指定目录时，目标目录不能为空")
+		}
+		if err := os.MkdirAll(c.OnRecordFinished.MoveToDirPath, 0o755); err != nil {
+			return fmt.Errorf(`移动目标目录 "%s" 创建失败: %w`, c.OnRecordFinished.MoveToDirPath, err)
+		}
 	}
 
 	// 验证 OpenList 配置

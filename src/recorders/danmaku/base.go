@@ -19,11 +19,51 @@ type baseRecorder struct {
 	running     bool
 	count       int
 	assWriter   *AssWriter
+	rawWriter   *rawWriter // 弹幕原始记录（.danmaku.jsonl），与 ASS 相互独立
 	outputFile  string
 	cfg         configs.DanmakuConfig
 	logger      *logrus.Entry
 	startAt     time.Time
 	broadcastCb DanmakuBroadcastCallback
+}
+
+// rawStartAt 返回用于计算「视频内相对时间」的起点（调用方须持有 b.mu）。
+func (b *baseRecorder) rawStartAt() time.Time {
+	if b.startAt.IsZero() {
+		return time.Now()
+	}
+	return b.startAt
+}
+
+// ensureRawWriter 按需创建弹幕原始记录写入器（调用方须持有 b.mu）。
+func (b *baseRecorder) ensureRawWriter() {
+	if b.rawWriter != nil {
+		return
+	}
+	if b.cfg.SaveRaw != nil && !*b.cfg.SaveRaw {
+		return
+	}
+	if b.outputFile == "" {
+		return
+	}
+	w, err := newRawWriter(RawDanmakuPath(b.outputFile))
+	if err != nil {
+		b.logger.WithError(err).Warn("创建弹幕原始记录失败，本次录制不保存原始弹幕")
+		b.rawWriter = &rawWriter{closed: true}
+		return
+	}
+	b.rawWriter = w
+	b.logger.Infof("弹幕原始记录已创建: %s", w.Path())
+}
+
+// RawOutputFile 返回弹幕原始记录文件路径（未启用或创建失败时返回空串）
+func (b *baseRecorder) RawOutputFile() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.rawWriter == nil {
+		return ""
+	}
+	return b.rawWriter.Path()
 }
 
 func (b *baseRecorder) OutputFile() string {
@@ -57,6 +97,20 @@ func (b *baseRecorder) GetStatus() map[string]interface{} {
 	return status
 }
 
+// closeRawWriterLocked 刷盘并关闭原始弹幕记录写入器（调用方须持有 b.mu）。
+func (b *baseRecorder) closeRawWriterLocked() {
+	if b.rawWriter == nil {
+		return
+	}
+	if cnt := b.rawWriter.Count(); cnt > 0 {
+		b.logger.Infof("弹幕原始记录已停止，共 %d 条 -> %s", cnt, b.rawWriter.Path())
+	}
+	if err := b.rawWriter.Close(); err != nil {
+		b.logger.WithError(err).Warn("关闭弹幕原始记录失败")
+	}
+	b.rawWriter = nil
+}
+
 // stopBase 通用停止逻辑：标记停止、清空 writer、返回旧引用供调用方关闭。
 func (b *baseRecorder) stopBase() *AssWriter {
 	b.mu.Lock()
@@ -65,6 +119,7 @@ func (b *baseRecorder) stopBase() *AssWriter {
 		return nil
 	}
 	b.running = false
+	b.closeRawWriterLocked()
 	w := b.assWriter
 	b.assWriter = nil
 	b.mu.Unlock()
@@ -87,11 +142,17 @@ func (b *baseRecorder) displayName(username string) string {
 	return username
 }
 
-// addDanmaku 弹幕回调的通用处理：加锁、检查运行状态、写入 ASS、计数。
+// addDanmaku 弹幕回调的通用处理：加锁、检查运行状态、写原始记录、写入 ASS、计数。
 func (b *baseRecorder) addDanmaku(recvAt time.Time, username, content string, color int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.running || b.assWriter == nil {
+	if !b.running {
+		return
+	}
+	// 原始记录保留未脱敏的发送人，且不依赖 ASS writer 是否已就绪
+	b.ensureRawWriter()
+	b.rawWriter.writeEvent(b.rawStartAt(), "danmaku", recvAt, username, content, color, 0, 0, "", nil)
+	if b.assWriter == nil {
 		return
 	}
 	username = b.displayName(username)
@@ -109,7 +170,12 @@ func (b *baseRecorder) addDanmaku(recvAt time.Time, username, content string, co
 func (b *baseRecorder) addGift(recvAt time.Time, username, giftName string, num int, price int, coinType string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.running || b.assWriter == nil {
+	if !b.running {
+		return
+	}
+	b.ensureRawWriter()
+	b.rawWriter.writeEvent(b.rawStartAt(), "gift", recvAt, username, giftName, 0, num, price, coinType, nil)
+	if b.assWriter == nil {
 		return
 	}
 	username = b.displayName(username)
@@ -130,7 +196,12 @@ func (b *baseRecorder) addGift(recvAt time.Time, username, giftName string, num 
 func (b *baseRecorder) addSuperChat(recvAt time.Time, username, message string, price int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.running || b.assWriter == nil {
+	if !b.running {
+		return
+	}
+	b.ensureRawWriter()
+	b.rawWriter.writeEvent(b.rawStartAt(), "super_chat", recvAt, username, message, 0, 0, price, "", nil)
+	if b.assWriter == nil {
 		return
 	}
 	username = b.displayName(username)
@@ -148,7 +219,12 @@ func (b *baseRecorder) addSuperChat(recvAt time.Time, username, message string, 
 func (b *baseRecorder) addGuard(recvAt time.Time, username, giftName string, price int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.running || b.assWriter == nil {
+	if !b.running {
+		return
+	}
+	b.ensureRawWriter()
+	b.rawWriter.writeEvent(b.rawStartAt(), "guard", recvAt, username, giftName, 0, 0, price, "", nil)
+	if b.assWriter == nil {
 		return
 	}
 	username = b.displayName(username)

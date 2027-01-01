@@ -54,6 +54,7 @@ func TestHuyaRecording(t *testing.T) {
 
 	for _, enabled := range []bool{true, false} {
 		cfg := configs.GetDefaultDanmakuConfig()
+		cfg.Style = configs.StrPtr("scroll")
 		cfg.RecordHuyaGift = configs.BoolPtr(enabled)
 		cfg.ShowUsername = configs.BoolPtr(enabled)
 		output := filepath.Join(t.TempDir(), "虎牙.ass")

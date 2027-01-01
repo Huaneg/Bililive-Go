@@ -101,6 +101,7 @@ func (d *DanmakuRecorder) Stop() {
 		return
 	}
 	d.running = false
+	d.closeRawWriterLocked()
 	w := d.assWriter
 	d.assWriter = nil
 	c := d.client

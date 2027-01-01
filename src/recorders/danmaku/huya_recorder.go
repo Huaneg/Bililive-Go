@@ -59,6 +59,7 @@ func (r *HuyaDanmakuRecorder) Start(ctx context.Context) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		w.Close()
+		r.closeRawWriterLocked()
 		r.assWriter = nil
 		r.running = false
 		close(r.done)

@@ -23,6 +23,7 @@ func newLaneTestWriter(t *testing.T, scrollTime int) *AssWriter {
 	cfg.ScrollArea = "full"
 	cfg.Resolution = "1920x1080"
 	cfg.FontSize = 36
+	cfg.Style = configs.StrPtr("scroll")
 	w, err := NewAssWriter(filepath.Join(t.TempDir(), "lane.ass"), time.Now(), cfg, "lane")
 	if err != nil {
 		t.Fatalf("创建 AssWriter 失败: %v", err)
