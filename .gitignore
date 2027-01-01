@@ -225,3 +225,7 @@ config.local.yml
 .workbuddy/
 *.bak
 Videos/
+
+# Python 缓存
+__pycache__/
+*.pyc

@@ -1,0 +1,10 @@
+{
+  "size": 38,
+  "lines": 13,
+  "opacity": 45,
+  "radius": 10,
+  "cq": 16,
+  "codec": "hevc",
+  "test_mode": false,
+  "test_sec": "仅烧前 1 分钟"
+}

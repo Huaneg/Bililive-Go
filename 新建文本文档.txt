@@ -1,0 +1,35 @@
+📋 bililive-go 项目交接总结（2026-08-14）
+一、项目概况
+项目：bililive-go（多平台直播录制工具，Go 编写）
+定制内容：新增「录制完成后移动文件到指定目录」功能
+部署：黑群晖 Docker 容器（DS918+ / DSM 7.2.2 Update 9 / 192.168.31.31 / nas:123456）
+二、群晖关键信息
+Docker 命令：/usr/local/bin/docker（群晖套件路径）
+镜像：bililive-go:custom（自定义版）| 容器：bililive-go（端口 8080）
+挂载（重建容器必须保留）：
+/volume1/docker/bililive/config.yml → /etc/bililive-go/config.yml
+/volume1/docker/bililive/Videos → /srv/bililive
+/volume2/WD 18T/录播 → /volume2/WD 18T/录播
+配置备份：config.yml.bak-0814 | Web：http://192.168.31.31:8080
+三、已完成功能：移动文件
+配置：move_to_dir_enable: true + move_to_dir_path: /volume2/WD 18T/录播
+行为：录完→修复→转MP4→删FLV→移动+同名.ass弹幕一起，保持目录结构，跨卷自动降级复制
+改动文件 7 个：configs/config.go、pipeline/config.go、pipeline/stages/move_to_dir.go（新）、pipeline/stages/register.go、servers/handler.go、webapp/.../config-info/index.tsx、config.docker.yml；附带修复 live-list/index.tsx onFilter 类型
+四、已修复故障（关键经验）
+"文件消失"根因：移动目标路径没挂载进容器 → 文件进了容器内部虚拟目录。教训：容器内路径必须是已挂载路径
+out_put_tmpl 开头空格导致目录名带空格（已 sed 修复）
+抢救方法：容器内 tar 打包 → docker cp → 宿主机解压（747M 视频+弹幕全部找回）
+含空格/中文路径重建容器：写脚本文件执行；docker cp 对中文路径失败用 tar 两段式
+五、B站画质问题（待办）
+未配置 Cookie → 最高 720P；需在 Web 界面→设置→Cookie 管理→B站 添加
+关键字段：SESSDATA（核心）、bili_jct、DedeUserID；有效期约 30 天，掉回 720P 即过期
+原画需大会员；程序内置扫码登录 + 「重新验证」按钮
+六、构建部署方法（可复用）
+本地交叉编译：GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags release
+前端：npx react-scripts build（不带 CI=true）；类型坑用 @types/react@^18.3 解决；yarn 会失败（git SSH 依赖）
+群晖拉不到 Docker Hub → Dockerfile.custom FROM chigusa/bililive-go:v0.8.0-rc.11 + COPY 二进制，本地 build 秒完成
+二进制 base64 分块上传（SFTP 不可用）
+七、待办
+B站 Cookie 待用户配置（原画需大会员）
+容器重建必须保留三个挂载
+新对话后建议先确认：容器状态 / move_to_dir 配置 / Cookie 状态
