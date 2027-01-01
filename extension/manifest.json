@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "BiliLive Cookie 自动同步",
+  "version": "1.0.0",
+  "description": "访问 B站时自动把 Cookie 同步到 bililive-go 录播程序，免去手动复制。",
+  "permissions": [
+    "cookies",
+    "storage",
+    "alarms",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://*.bilibili.com/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "BiliLive Cookie 同步"
+  }
+}
