@@ -207,3 +207,21 @@ docker-context/bin/*
 !docker-context/bin/.gitkeep
 docker-context/tools/*
 !docker-context/tools/.gitkeep
+
+# ===== 本定制包：自包含工具链与编译产物（勿提交）=====
+.tools/
+.build-cache/
+dist/
+coverage
+coverage.txt
+
+# B站登录态 profile（含 Cookie，禁止提交/外传）
+.bili-profile/
+
+# 本地敏感文件与临时物
+config.yml
+config.local.yml
+.backup-*/
+.workbuddy/
+*.bak
+Videos/

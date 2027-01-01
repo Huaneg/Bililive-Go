@@ -98,6 +98,8 @@ interface EffectiveConfig {
     burn_subtitles_preset: string;
     burn_delete_ass: boolean;
     burn_delete_source: boolean;
+    move_to_dir_enable: boolean;
+    move_to_dir_path: string;
   };
   openlist: {
     port: number;
@@ -705,6 +707,29 @@ const GlobalSettings: React.FC<{
           <ConfigField label="烧录弹幕字幕" description="将 ASS 弹幕字幕硬编码到视频中（需要开启弹幕录制）">
             <Form.Item name={['on_record_finished', 'burn_subtitles']} valuePropName="checked" noStyle>
               <Switch />
+            </Form.Item>
+          </ConfigField>
+          <ConfigField label="移动文件到指定目录" description="修复/转换完成后，将最终文件移动（剪切）到指定目录，保持录制时的目录结构；同名 .ass 与 .danmaku.jsonl 会一并移动">
+            <Form.Item name={['on_record_finished', 'move_to_dir_enable']} valuePropName="checked" noStyle>
+              <Switch />
+            </Form.Item>
+          </ConfigField>
+          <ConfigField label="移动目标目录" description="录制完成后的文件将被移动到该目录（保持 平台/主播/文件名 结构，目录不存在会自动创建）">
+            <Form.Item
+              name={['on_record_finished', 'move_to_dir_path']}
+              dependencies={[['on_record_finished', 'move_to_dir_enable']]}
+              rules={[
+                ({ getFieldValue }) => ({
+                  validator(_, value) {
+                    if (getFieldValue(['on_record_finished', 'move_to_dir_enable']) && !value) {
+                      return Promise.reject(new Error('启用移动文件时必须填写目标目录'));
+                    }
+                    return Promise.resolve();
+                  },
+                }),
+              ]}
+              noStyle>
+              <Input placeholder="/volume2/WD 18T/录播" style={{ width: 500 }} />
             </Form.Item>
           </ConfigField>
         </Card>

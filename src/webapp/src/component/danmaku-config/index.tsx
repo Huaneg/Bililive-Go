@@ -24,6 +24,13 @@ const DEFAULT_DANMAKU: DanmakuConfig = {
   show_username: false,
   guard_position: 'bottom-left',
   sc_position: 'bottom-left',
+  save_raw: true,
+  style: 'stack',
+  stack_lines: 12,
+  stack_tick_ms: 500,
+  stack_bg_opacity: 50,
+  stack_margin_h: 48,
+  stack_margin_v: 64,
 };
 
 interface DanmakuConfig {
@@ -43,6 +50,13 @@ interface DanmakuConfig {
   show_username: boolean;
   guard_position: string;
   sc_position: string;
+  save_raw?: boolean;
+  style?: string;
+  stack_lines?: number;
+  stack_tick_ms?: number;
+  stack_bg_opacity?: number;
+  stack_margin_h?: number;
+  stack_margin_v?: number;
 }
 
 interface EffectiveConfig {
@@ -227,6 +241,49 @@ const DanmakuParamForm: React.FC<{
           label={<span>显示弹幕发送人 <span style={{ fontWeight: 400, fontSize: 12, color: '#999' }}>开启后 ASS 字幕与弹幕面板显示发送人昵称，关闭则不写入昵称</span></span>}
           name={['danmaku', 'show_username']} valuePropName="checked">
           <Switch />
+        </Form.Item>
+        <Form.Item
+          label={<span>保留弹幕原始记录 <span style={{ fontWeight: 400, fontSize: 12, color: '#999' }}>额外生成同名 <b>.danmaku.jsonl</b>（每行一条 JSON，含时间戳/发送人/内容/颜色等原始字段）</span></span>}
+          name={['danmaku', 'save_raw']} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+        <Form.Item
+          label={<span>弹幕样式 <span style={{ fontWeight: 400, fontSize: 12, color: '#999' }}>stack 为抖音式左下角堆叠，scroll 为传统 B站滚动</span></span>}
+          name={['danmaku', 'style']}>
+          <Select options={[
+            { label: '抖音式堆叠 (stack)', value: 'stack' },
+            { label: '传统滚动 (scroll)', value: 'scroll' },
+          ]} />
+        </Form.Item>
+        <Form.Item
+          label={<span>堆叠可见行数 <span style={{ fontWeight: 400, fontSize: 12, color: '#999' }}>stack 模式同时可见行数 (3~20)</span></span>}
+          name={['danmaku', 'stack_lines']}
+          rules={[{ type: 'number', min: 3, max: 20, message: '3~20' }]}>
+          <InputNumber min={3} max={20} style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item
+          label={<span>堆叠刷新间隔 <span style={{ fontWeight: 400, fontSize: 12, color: '#999' }}>stack 模式跳变刷新间隔 (100~3000ms)</span></span>}
+          name={['danmaku', 'stack_tick_ms']}
+          rules={[{ type: 'number', min: 100, max: 3000, message: '100~3000' }]}>
+          <InputNumber min={100} max={3000} style={{ width: '100%' }} addonAfter="ms" />
+        </Form.Item>
+        <Form.Item
+          label={<span>堆叠底条不透明度 <span style={{ fontWeight: 400, fontSize: 12, color: '#999' }}>stack 模式背景条不透明度 (0~100%)</span></span>}
+          name={['danmaku', 'stack_bg_opacity']}
+          rules={[{ type: 'number', min: 0, max: 100, message: '0~100' }]}>
+          <InputNumber min={0} max={100} style={{ width: '100%' }} addonAfter="%" />
+        </Form.Item>
+        <Form.Item
+          label={<span>堆叠左右边距 <span style={{ fontWeight: 400, fontSize: 12, color: '#999' }}>stack 模式距左右边缘像素</span></span>}
+          name={['danmaku', 'stack_margin_h']}
+          rules={[{ type: 'number', min: 0, message: '>=0' }]}>
+          <InputNumber min={0} style={{ width: '100%' }} addonAfter="px" />
+        </Form.Item>
+        <Form.Item
+          label={<span>堆叠底部边距 <span style={{ fontWeight: 400, fontSize: 12, color: '#999' }}>stack 模式距底部边缘像素</span></span>}
+          name={['danmaku', 'stack_margin_v']}
+          rules={[{ type: 'number', min: 0, message: '>=0' }]}>
+          <InputNumber min={0} style={{ width: '100%' }} addonAfter="px" />
         </Form.Item>
       </div>
 

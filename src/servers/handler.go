@@ -2114,6 +2114,32 @@ func applyConfigUpdates(c *configs.Config, updates map[string]interface{}) error
 		} else if _, exists := danmaku["show_username"]; exists && danmaku["show_username"] == nil {
 			c.Danmaku.ShowUsername = nil
 		}
+		// 抖音式弹幕（stack 模式）与原始弹幕记录参数
+		if style, ok := danmaku["style"].(string); ok {
+			c.Danmaku.Style = configs.StrPtr(style)
+		} else if _, exists := danmaku["style"]; exists && danmaku["style"] == nil {
+			c.Danmaku.Style = nil
+		}
+		if n, ok := danmaku["stack_lines"].(float64); ok {
+			c.Danmaku.StackLines = configs.IntPtr(int(n))
+		}
+		if n, ok := danmaku["stack_tick_ms"].(float64); ok {
+			c.Danmaku.StackTickMs = configs.IntPtr(int(n))
+		}
+		if n, ok := danmaku["stack_bg_opacity"].(float64); ok {
+			c.Danmaku.StackBgOpacity = configs.IntPtr(int(n))
+		}
+		if n, ok := danmaku["stack_margin_h"].(float64); ok {
+			c.Danmaku.StackMarginH = configs.IntPtr(int(n))
+		}
+		if n, ok := danmaku["stack_margin_v"].(float64); ok {
+			c.Danmaku.StackMarginV = configs.IntPtr(int(n))
+		}
+		if b, ok := danmaku["save_raw"].(bool); ok {
+			c.Danmaku.SaveRaw = configs.BoolPtr(b)
+		} else if _, exists := danmaku["save_raw"]; exists && danmaku["save_raw"] == nil {
+			c.Danmaku.SaveRaw = nil
+		}
 		if guardPosition, ok := danmaku["guard_position"].(string); ok {
 			c.Danmaku.GuardPosition = guardPosition
 		}
@@ -2213,6 +2239,12 @@ func applyConfigUpdates(c *configs.Config, updates map[string]interface{}) error
 		}
 		if deleteSource, ok := orf["burn_delete_source"].(bool); ok {
 			c.OnRecordFinished.BurnDeleteSource = deleteSource
+		}
+		if moveToDirEnable, ok := orf["move_to_dir_enable"].(bool); ok {
+			c.OnRecordFinished.MoveToDirEnable = moveToDirEnable
+		}
+		if moveToDirPath, ok := orf["move_to_dir_path"].(string); ok {
+			c.OnRecordFinished.MoveToDirPath = moveToDirPath
 		}
 		// 处理云上传配置
 		if cloudUpload, ok := orf["cloud_upload"].(map[string]interface{}); ok {
@@ -2353,6 +2385,25 @@ func applyConfigUpdates(c *configs.Config, updates map[string]interface{}) error
 					return fmt.Errorf("%w: Gotify 服务器地址无效: %v", errInvalidConfigParam, err)
 				}
 			}
+		}
+	}
+
+	// 处理平台 Cookie 更新（PATCH 语义：仅覆盖传入的 host，空串删除，并剔除 LTP0 长期票据）
+	if cookies, ok := updates["cookies"].(map[string]interface{}); ok {
+		if c.Cookies == nil {
+			c.Cookies = make(map[string]string)
+		}
+		for host, v := range cookies {
+			s, ok := v.(string)
+			if !ok {
+				continue
+			}
+			s = strings.TrimSpace(configs.DropCookieFields(s, "LTP0"))
+			if s == "" {
+				delete(c.Cookies, host)
+				continue
+			}
+			c.Cookies[host] = s
 		}
 	}
 
@@ -2911,6 +2962,32 @@ func applyOverridableConfigUpdates(oc *configs.OverridableConfig, updates map[st
 			oc.Danmaku.ShowUsername = configs.BoolPtr(showUsername)
 		} else if _, exists := danmaku["show_username"]; exists && danmaku["show_username"] == nil {
 			oc.Danmaku.ShowUsername = nil
+		}
+		// 抖音式弹幕（stack 模式）与原始弹幕记录参数
+		if style, ok := danmaku["style"].(string); ok {
+			oc.Danmaku.Style = configs.StrPtr(style)
+		} else if _, exists := danmaku["style"]; exists && danmaku["style"] == nil {
+			oc.Danmaku.Style = nil
+		}
+		if n, ok := danmaku["stack_lines"].(float64); ok {
+			oc.Danmaku.StackLines = configs.IntPtr(int(n))
+		}
+		if n, ok := danmaku["stack_tick_ms"].(float64); ok {
+			oc.Danmaku.StackTickMs = configs.IntPtr(int(n))
+		}
+		if n, ok := danmaku["stack_bg_opacity"].(float64); ok {
+			oc.Danmaku.StackBgOpacity = configs.IntPtr(int(n))
+		}
+		if n, ok := danmaku["stack_margin_h"].(float64); ok {
+			oc.Danmaku.StackMarginH = configs.IntPtr(int(n))
+		}
+		if n, ok := danmaku["stack_margin_v"].(float64); ok {
+			oc.Danmaku.StackMarginV = configs.IntPtr(int(n))
+		}
+		if b, ok := danmaku["save_raw"].(bool); ok {
+			oc.Danmaku.SaveRaw = configs.BoolPtr(b)
+		} else if _, exists := danmaku["save_raw"]; exists && danmaku["save_raw"] == nil {
+			oc.Danmaku.SaveRaw = nil
 		}
 		if guardPosition, ok := danmaku["guard_position"].(string); ok {
 			oc.Danmaku.GuardPosition = guardPosition
