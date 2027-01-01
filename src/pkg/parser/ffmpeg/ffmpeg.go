@@ -75,6 +75,48 @@ type Parser struct {
 	flvProxyStop context.CancelFunc
 }
 
+// parseExpires 从流地址 URL 的 query 参数中解析 expires 时间戳。
+// B站等平台的流地址带 expires 签名（通常 1 小时有效），到期后 CDN 返回 403 断流。
+// 返回零值表示 URL 无 expires 参数（无需主动续期）。
+func parseExpires(u *url.URL) time.Time {
+	if u == nil {
+		return time.Time{}
+	}
+	q := u.Query()
+	if s := q.Get("expires"); s != "" {
+		if sec, err := strconv.ParseInt(s, 10, 64); err == nil && sec > 0 {
+			return time.Unix(sec, 0)
+		}
+	}
+	return time.Time{}
+}
+
+// scheduleProactiveRenew 在流地址 expires 到期前主动停止 ffmpeg，触发 recorder 重连续期。
+// 原理：B站流地址 1 小时过期后 CDN 返回 403 硬断流（被动），重连时可能拿到降级流（如 HLS prohevc 1080P）。
+// 主动在到期前优雅停止 ffmpeg（写 "q"），recorder 的 tryRecord 循环会重新获取流地址，
+// 结合用户配置的流偏好（format_name=flv + codec=h265 + qn=25000）稳定续上原画流，避免画质波动。
+func (p *Parser) scheduleProactiveRenew(ctx context.Context, u *url.URL) {
+	expiresAt := parseExpires(u)
+	if expiresAt.IsZero() {
+		return
+	}
+	renewLead := 60 * time.Second // 提前量：到期前 60 秒开始切换
+	if wait := time.Until(expiresAt) - renewLead; wait > 5*time.Second {
+		p.logger.Infof("检测到流地址签名将在 %s 过期，已安排提前 %s 主动续期", expiresAt.Local().Format("15:04:05"), renewLead.String())
+		bilisentry.GoWithContext(ctx, func(goCtx context.Context) {
+			select {
+			case <-time.After(wait):
+				p.logger.Infof("流地址即将过期，主动停止 ffmpeg 触发重连续期（保持画质）")
+				_ = p.Stop()
+			case <-goCtx.Done():
+				return
+			case <-p.stopped:
+				return
+			}
+		})
+	}
+}
+
 func (p *Parser) scanFFmpegStatus() <-chan []byte {
 	ch := make(chan []byte)
 	br := bufio.NewScanner(p.cmdStdout)
@@ -296,6 +338,10 @@ func (p *Parser) ParseLiveStream(ctx context.Context, streamUrlInfo *live.Stream
 	}
 
 	bilisentry.Go(p.scheduler)
+	// 主动续期：解析流地址 expires，在到期前优雅停止 ffmpeg 触发重连，
+	// 避免 403 硬断流导致的画质降级（如 B站 HLS prohevc 1080P）。
+	// 使用原始 URL（非代理 URL）解析签名参数。
+	p.scheduleProactiveRenew(ctx, url)
 	// 注意：cmd.Wait() 不监听 ctx.Done()，见函数顶部注释。
 	// 停止 FFmpeg 的唯一途径是通过 Stop() 方法。
 	err = p.cmd.Wait()
